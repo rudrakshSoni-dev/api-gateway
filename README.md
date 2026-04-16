@@ -26,11 +26,3 @@ We implement a **Sliding Window Counter**. By using a Redis `Sorted Set` (ZSET),
 2. Add the current request timestamp.
 3. Count the remaining elements to determine if the user is over the limit.
 4. Execute all the above in a single **Atomic Lua Script** to minimize network round-trips.
-
-
-
-    %% Define a legend/key
-    subgraph "Key"
-        direction LR
-        K1[==> Traffic]<-->K2[<--.--> Global State Sync]
-    end
