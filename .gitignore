@@ -5,7 +5,9 @@ node_modules/
 # Compiled TypeScript output
 dist/
 build/
-GEMINI.md/
+GEMINI.md
+
+.gitignore
 
 # Environment variables (keep your Redis credentials safe later!)
 .env
