@@ -37,3 +37,63 @@ We implement a **Sliding Window Counter**. By using a Redis `Sorted Set` (ZSET),
 Spin up the entire cluster (Nginx, 3x Gateways, Redis, Backend):
 ```bash
 docker-compose up --build -d
+
+graph TD
+    %% Define Nodes and Styles
+    classDef external fill:#f9f,stroke:#333,stroke-width:2px,color:black;
+    classDef lb fill:#e1f5fe,stroke:#0277bd,stroke-width:2px,color:black;
+    classDef gateway fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px,stroke-dasharray: 5 5,color:black;
+    classDef state fill:#fff3e0,stroke:#ef6c00,stroke-width:2px,color:black;
+    classDef backend fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px,color:black;
+
+    %% 1. External Clients
+    Client[📱 Clients / Load Testers]:::external
+    
+    %% 2. Entry Point (Nginx)
+    subgraph "Public Entry Point (Docker Port 80)"
+        Nginx[☸️ Nginx Load Balancer<br/>(Round Robin)]:::lb
+    end
+
+    %% 3. Distributed Gateway Layer (Fastify)
+    subgraph "api-gateway-net (Internal Docker Network)"
+        direction TB
+        
+        G1[🚀 Gateway Instance 1<br/>:8080]:::gateway
+        G2[🚀 Gateway Instance 2<br/>:8080]:::gateway
+        G3[🚀 Gateway Instance 3<br/>:8080]:::gateway
+        
+        %% 4. Centralized State (Redis)
+        Redis[(📕 Redis State<br/>:6379)]:::state
+        
+        %% 5. Backend Service
+        DummyAPI[📦 Dummy Backend API<br/>:9090]:::backend
+    end
+
+    %% --- Defining Connections ---
+
+    %% Client traffic to entry point
+    Client -->|HTTP Requests| Nginx
+
+    %% Load Balancer Distribution
+    Nginx ==>|Proxy Pass| G1
+    Nginx ==>|Proxy Pass| G2
+    Nginx ==>|Proxy Pass| G3
+
+    %% Inter-Node Communication (Syncing State)
+    G1 <-.->|Atomic Lua Eval| Redis
+    G2 <-.->|Atomic Lua Eval| Redis
+    G3 <-.->|Atomic Lua Eval| Redis
+
+    %% Fail-Open/Resilience Path
+    Redis -.->|If Connection Fails| FailOpen[Warning Log & Allow Request]
+
+    %% Final Proxying to Backend
+    G1 --->|Valid Request| DummyAPI
+    G2 --->|Valid Request| DummyAPI
+    G3 --->|Valid Request| DummyAPI
+
+    %% Define a legend/key
+    subgraph "Key"
+        direction LR
+        K1[==> Traffic]<-->K2[<--.--> Global State Sync]
+    end
