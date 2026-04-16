@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
-import Redis from 'ioredis';
+// 1. Fix: Use default import for Redis in ESM environments
+import {Redis} from 'ioredis';
 import { config } from './config.js';
 
 declare module 'fastify' {
@@ -15,16 +16,19 @@ interface RateLimiterOptions {
 }
 
 const rateLimiterPlugin: FastifyPluginAsync<RateLimiterOptions> = async (fastify, options) => {
+  // 2. Fix: Sometimes ESM requires 'new Redis.default' or just 'new Redis' 
+  // depending on tsconfig. 'new Redis' is usually correct if esModuleInterop is true.
   const redis = new Redis({
     host: config.redis.host,
     port: config.redis.port,
   });
 
-  redis.on('error', (err) => {
-    fastify.log.error('Redis Client Error', err);
-  });
+  // 3. Fix: Explicitly type 'err' to avoid 'any' error
+redis.on('error', (err: Error) => {
+  // Pass the error object FIRST, then the message
+  fastify.log.error(err, 'Redis Client Error');
+});
 
-  // Define the Lua script for Sliding Window Counter
   redis.defineCommand('slidingWindow', {
     numberOfKeys: 1,
     lua: `
@@ -41,18 +45,18 @@ const rateLimiterPlugin: FastifyPluginAsync<RateLimiterOptions> = async (fastify
       local count = redis.call('ZCARD', key)
 
       if count > limit then
-        return 1 -- Rate limited
+        return 1
       else
-        return 0 -- Not rate limited
+        return 0
       end
     `,
   });
 
   fastify.addHook('onRequest', async (request, reply) => {
-    const ip = request.ip; // Or use a more robust identifier like a user ID
+    const ip = request.ip;
     if (!ip) {
       fastify.log.warn('Could not determine IP for rate limiting');
-      return;
+      return; // In Fastify hooks, just return to continue
     }
 
     const key = `ratelimit:${ip}`;
@@ -63,14 +67,18 @@ const rateLimiterPlugin: FastifyPluginAsync<RateLimiterOptions> = async (fastify
 
       if (isRateLimited) {
         request.isRateLimited = true;
-        reply.status(429).send({ message: 'Too Many Requests', retryAfter: options.windowMs / 1000 });
-      } else {
-        reply.continue(); // Explicitly continue if not rate-limited
+        // 4. Fix: reply.send() stops the chain; returning nothing continues it.
+        return reply.status(429).send({ 
+            message: 'Too Many Requests', 
+            retryAfter: options.windowMs / 1000 
+        });
       }
+      
+      // 5. Fix: REMOVE reply.continue(). In async hooks, simply 
+      // returning (or finishing the function) triggers the next step.
     } catch (err) {
-      fastify.log.warn('Rate limiting experienced an error, failing open.', err);
-      // If Redis errors out, fail open and allow the request to proceed.
-      reply.continue();
+      fastify.log.warn({ err }, 'Rate limiting experienced an error, failing open.');
+      return; // Fail open: just return to let the request proceed.
     }
   });
 

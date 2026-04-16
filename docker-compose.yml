@@ -14,7 +14,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: npm run dev:dummy # Use tsx to run the dummy service directly
+    command: npm run start:dummy # Use compiled JS for dummy
     environment:
       - PORT=9090
     ports:
